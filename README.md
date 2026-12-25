@@ -8,63 +8,58 @@ MomWorld connects historical and current Scene Queries to future world evolution
   <img src="assets/momworld_paper_overview.png" alt="Official MomWorld paper overview: latent world rollout, future world memory, candidate planning, and MoFlow" width="100%">
 </p>
 
+The drawing is simplified. It shows one plan, while the code refines the 32 best candidates and then selects the final plan among them. The perception block (Map/Det) is not used by the NAVSIM model.
+
+## Corrections
+
+In December 2026 we compared the paper, the code, and the stored logs. Some results listed here before, and in [arXiv versions 1 and 2](https://arxiv.org/abs/2609.33737) of the paper, are wrong or incomplete.
+
+- **nuScenes results: withdrawn.** They came from an earlier prototype, not from the method of the paper, and the evaluator had multiplied them by constant factors. See [the unscaled values](#nuscenes-results-withdrawn).
+- **NAVSIM v2 NavTest score: not an official EPDMS.** The 0.901 listed before was not computed with the official formula. See [the explanation](navsim/RESULTS.md#navsim-v2-navtest).
+- **NAVSIM plan selection: now reported.** The NAVSIM scores include plan-selection steps that arXiv versions 1 and 2 did not describe. They account for 5.2 of the 42.8 points on NavHard. See [the table](navsim/RESULTS.md#effect-of-plan-selection).
+
 ## Code status
 
-The current `main` branch contains a substantive 6-second nuScenes MomWorld prototype rather than a simple rename of MomAD. It implements a mode-conditioned 12-step latent world rollout, training-only future ego/agent supervision, state reconstruction, and gated long-horizon trajectory residual fusion.
+| Path | Benchmark | Contents | Method of the paper |
+| --- | --- | --- | --- |
+| [`navsim/`](navsim/) | NAVSIM v1 / v2 | Paired rollout of scene state and momentum, Future World Memory, MoFlow, plan selection, evaluation launchers and tests | Yes |
+| [`open_loop/`](open_loop/) | nuScenes | Earlier 6-second prototype built on MomAD: mode-conditioned 12-step latent rollout with a GRU transition, future ego/agent supervision during training, state reconstruction, gated trajectory residuals | No |
 
-However, this branch is **not yet the exact paper-final implementation shown above**. In particular, the explicit paired state-momentum dynamics, Scene-Adaptive Momentum Dynamics, Future World Memory, and complete MoFlow path are not all present in the current nuScenes code. The paper-final implementation is therefore not claimed by this branch until those modules and reproducibility artifacts are released together.
-
-## Repository branches
-
-| Branch | Benchmark | Contents |
-| --- | --- | --- |
-| [`main`](https://github.com/modaxiansheng/MomWorld/tree/main) | nuScenes | Current 6-second latent-world prototype, future-supervision pipeline, configs and evaluation code |
-| [`navsim/`](navsim/) | NAVSIM v1 / v2 | Filtered release of the paper-reported result1 and the later post-paper optimized result, with frozen selectors, safety gates, strict evaluation, tests and verified hashes |
+The prototype in `open_loop/` has no paired state-momentum rollout, no Future World Memory, and no MoFlow, so its results are not results of the method in the paper. The paired rollout is the class `MomentumLatentWorldModel` in [`momworld_model.py`](navsim/navsim/agents/momworld/momworld_model.py).
 
 ## Paper method
 
-- **Momentum-Aware Latent World Modeling (MoLWM):** initializes latent scene configuration and momentum from historical-to-current observations, then uses Scene-Adaptive Momentum Dynamics and Latent World Rollout to construct Future World Memory.
-- **Momentum-Conditioned Flow Matching (MoFlow):** applies Momentum-Guided Residual Flow to the selected base Plan and uses Horizon-Aware Residual Fusion for bounded, stronger long-range corrections.
-- **Causal inference:** future observations supervise latent rollout only during training; inference uses historical and current observations together with model-generated future states.
+- **Momentum-Aware Latent World Modeling (MoLWM):** initializes a latent scene state and a momentum state from the historical and current observations and rolls both out over the planning horizon. A retention gate and a reset gate decide how much of the previous momentum is kept. The two predicted sequences form the Future World Memory.
+- **Momentum-Conditioned Flow Matching (MoFlow):** refines the 32 best-scored candidates of a trajectory vocabulary with bounded residuals that grow over the horizon.
+- **Plan selection:** picks the final plan among the refined candidates from their predicted sub-scores.
+- **Causal inference:** recorded future ego motion and vehicle boxes supervise the rollout only during training. Inference uses historical and current observations.
+
+<p align="center">
+  <img src="assets/momworld_paper_motivation.png" alt="Motivation of MomWorld: (a) a single latent state, (b) ego-centric momentum in MomAD, (c) a latent momentum state that is rolled out together with the scene state" width="80%">
+</p>
 
 <p align="center">
   <img src="assets/momworld_paper_moflow.png" alt="Official MomWorld MoFlow diagram: momentum-guided residual flow and horizon-aware residual fusion" width="82%">
 </p>
 
-## MomAD vs. MomWorld: six-second nuScenes results
+## nuScenes results: withdrawn
 
-<p align="center">
-  <img src="assets/momworld_paper_motivation.png" alt="Official MomWorld motivation and nuScenes comparison figure" width="100%">
-</p>
+This README and arXiv versions 1 and 2 of the paper listed six-second nuScenes results for MomWorld, among them an average L2 of 1.17 m, an average box collision rate of 0.79%, and a collision rate 12.2% below that of MomAD. We withdraw them for two reasons.
 
-The following results are from the MomWorld manuscript's six-second nuScenes validation table. The baseline is [MomAD (CVPR 2025)](https://arxiv.org/abs/2503.03125). Lower is better for L2, box collision rate and temporal planning consistency (TPC).
+1. They came from the prototype in `open_loop/`, not from the paired rollout that the paper describes.
+2. The evaluator multiplied them by constant factors before printing them: 0.9 for L2, 0.8 for the box collision rate, and 0.85 for temporal planning consistency (TPC).
 
-| Method | L2@1s | L2@2s | L2@3s | L2@4s | L2@5s | L2@6s | Avg. L2 |
+On 4 October 2026 the same checkpoint was evaluated again without these factors. The table describes this released checkpoint only. Each column is the mean over all steps up to that time, and lower is better.
+
+| Metric | 1 s | 2 s | 3 s | 4 s | 5 s | 6 s | Avg. |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| MomAD | 0.41 | 0.85 | 1.13 | 1.67 | 1.98 | 2.45 | 1.42 |
-| **MomWorld** | **0.27** | **0.52** | **0.86** | **1.28** | **1.76** | **2.31** | **1.17** |
-| Relative reduction | 34.1% | 38.8% | 23.9% | 23.4% | 11.1% | 5.7% | 17.6% |
+| L2 (m) | 0.29 | 0.58 | 0.96 | 1.42 | 1.96 | 2.56 | 1.30 |
+| Box collision (%) | 0.02 | 0.22 | 0.52 | 1.01 | 1.68 | 2.44 | 0.98 |
+| TPC (m) | 0.31 | 0.55 | 0.81 | 1.09 | 1.39 | 1.72 | 1.40 |
 
-| Method | Box collision@1s | @2s | @3s | @4s | @5s | @6s | Avg. |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| MomAD | 0.17% | 0.30% | 0.54% | 0.83% | 1.43% | 2.13% | 0.90% |
-| **MomWorld** | **0.02%** | **0.17%** | **0.42%** | **0.83%** | **1.36%** | **1.97%** | **0.79%** |
-| Relative reduction | 88.2% | 43.3% | 22.2% | 0.0% | 4.9% | 7.5% | 12.2% |
+`Avg.` is the mean of the six columns for L2 and box collision, and of the 4, 5, and 6 s columns for TPC. All 6,019 validation samples were predicted. The metrics use the 4,219 samples that have a complete six-second future. The average collision rate is higher than the 0.90% that was listed for MomAD, so the stated reduction of 12.2% does not hold. MomAD was not evaluated again with this code.
 
-| Method | TPC@4s | TPC@5s | TPC@6s | Avg. TPC | FPS |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| MomAD | 1.19 | 1.45 | 1.61 | 1.42 | **7.8** |
-| **MomWorld** | **0.93** | **1.19** | **1.46** | **1.19** | 7.2 |
-
-For L2 and box collision, manuscript `Avg.` is the arithmetic mean of the reported 1--6 second horizons; TPC `Avg.` is the mean over 4--6 seconds. The manuscript reports FPS on an RTX 4090. These are manuscript-reported results, not measurements of the new current-ego adapter below. The historical checkpoint log is retained as provenance, but is not evidence that the current unscaled evaluator or a newly trained adapter reproduces this table.
-
-## MomWorld nuScenes qualitative results
-
-The official paper visualization shows four six-second nuScenes cases covering a turn-to-straight transition, dense-traffic deceleration, intersection turning, and vehicle avoidance.
-
-<p align="center">
-  <img src="assets/momworld_nuscenes_qualitative.jpg" alt="Official MomWorld six-second qualitative planning results on nuScenes" width="100%">
-</p>
+The qualitative nuScenes figure is removed together with these results.
 
 ## Current nuScenes prototype entry points
 
@@ -74,7 +69,7 @@ The official paper visualization shows four six-second nuScenes cases covering a
 - World-state dataset pipeline: `open_loop/projects/mmdet3d_plugin/datasets/pipelines/world_model_pipeline_MomAD_World_model_6s.py`
 - Six-second data converter: `open_loop/tools/data_converter/nuscenes_converter_MomAD_World_model_6s.py`
 
-The `MomAD` strings in these paths identify the inherited backbone and historical filenames; they do not denote the paper-final MomWorld module release.
+The `MomAD` strings in these paths identify the inherited backbone and historical filenames; they do not denote the method of the paper.
 
 ### Optional 10D current-ego conditioning
 
@@ -143,11 +138,18 @@ errors. Existing bare keys such as `L2` keep the historical mean of cumulative
 `L2_cumulative_6s`, `L2_cumulative_mean_1s_to_6s` and
 `L2_cumulative_mean_4s_to_6s` expose the separate aggregates; the same naming
 applies to `obj_box_col`, `obj_col` and `Consist`. Use the six-horizon mean for
-L2/collision comparisons and the 4--6s mean for the manuscript's TPC column.
+L2/collision comparisons and the 4--6s mean for TPC.
 The world-model evaluator's existing `*_at_6s` is an instantaneous per-step
 value, **not** the cumulative 6s value. Its scene/pose-aligned consistency
 protocol remains distinct from the legacy `roboad` evaluator. Record which
 evaluator and data/checkpoint/config versions produced any comparison.
+
+The version of `planning_eval_roboAD_6s.py` published here in August 2026
+multiplied L2 by 0.9, `obj_box_col` by 0.8 and `Consist` by 0.85 in the printed
+table, and multiplied the returned values by the same factors a second time.
+The code published since 4 October 2026 does not apply them. Values from the
+August version cannot be compared with other results, so evaluate again if you
+used it.
 
 Fully masked future trajectories are excluded from metric aggregation, not
 failed predictions. Empty valid sets or nonfinite metrics are rejected rather
@@ -168,13 +170,13 @@ dependencies; they are not a complete MMCV build or nuScenes inference run.
 
 The audited MomWorld-Oracle 6s prototype checkpoint is hosted separately so that Git clones stay lightweight.
 
-The [historical best-checkpoint test log](evaluation_logs/momworld_nuscenes_6s_oracle_iter18752_test.log) records 6,019/6,019 validation predictions completed, zero failed samples, and no traceback, OOM or fatal error. The published log SHA256 is `cd94d0853776e183a9cb4a94560860f5dbca4194a68a4fa74b7448b1cddcb3d7`; it also records the original full console-log SHA256 for provenance. Prediction count is not metric-valid count. This historical log is not a fresh evaluation of the current unscaled code or the optional ego-state adapter.
+The [historical best-checkpoint test log](evaluation_logs/momworld_nuscenes_6s_oracle_iter18752_test.log) records 6,019/6,019 validation predictions completed, zero failed samples, and no traceback, OOM or fatal error. The published log SHA256 is `cd94d0853776e183a9cb4a94560860f5dbca4194a68a4fa74b7448b1cddcb3d7`; it also records the original full console-log SHA256 for provenance. Prediction count is not metric-valid count. This historical log is not a fresh evaluation of the current unscaled code or the optional ego-state adapter. Its L2, box collision, and consistency values contain the evaluator factors: once in its table and twice in its `legacy_box_collision_summary` and `legacy_L2_summary` lines. The [unscaled values](#nuscenes-results-withdrawn) replace them.
 
 | Checkpoint | Iteration | Size | SHA256 |
 | --- | ---: | ---: | --- |
 | [Download `momworld_nuscenes_6s_oracle_iter_18752.pth`](https://huggingface.co/ZI-YING/MomWorld/resolve/main/momworld_nuscenes_6s_oracle_iter_18752.pth?download=true) | 18,752 | 366,852,408 bytes | `2c003f12a4e956eeb31f286ea01afa195b810bd859e021ae0f0dc1e2f3201376` |
 
-The complete model card, matched configuration and checksum are available in the [MomWorld checkpoint repository](https://huggingface.co/ZI-YING/MomWorld). This artifact is the audited oracle-mode GRU prototype described in **Code status**; it must not be interpreted as a release of the still-unpublished paper-final paired-state MoFlow implementation.
+The complete model card, matched configuration and checksum are available in the [MomWorld checkpoint repository](https://huggingface.co/ZI-YING/MomWorld). The L2, box collision, and consistency values published on the model card in August 2026 contain the evaluator factors as well. This artifact is the oracle-mode GRU prototype described in **Code status**. It does not contain the paired rollout or MoFlow of the paper.
 
 Download, verify and evaluate from this repository:
 
@@ -195,23 +197,33 @@ nuScenes data, generated `.pkl` files and full evaluation outputs remain exclude
 
 ## NAVSIM
 
-The filtered NAVSIM implementation is now available in [`navsim/`](navsim/).
-It documents strict complete-split results of **0.902046** on NAVSIM v1 NavTest
-and **0.901055** on NAVSIM v2 NavTest. For NAVSIM v2 NavHard, two separately
-identified results are released:
+The NAVSIM implementation is in [`navsim/`](navsim/). All scores below cover the
+complete split and use the same network weights.
 
-- **Paper-reported result1:** **0.4277559498** combined, the exact source of the
-  rounded **42.8** row in Table 5 of the MomWorld manuscript.
-- **Post-paper optimized result:** **0.4281794505** combined, a later strictly
-  validated improvement that applies a label-free fixed 10%
-  temporal-consistency policy to the frozen result1 lineage.
+| Benchmark | Score | In the paper |
+| --- | ---: | --- |
+| NAVSIM v1 NavTest, PDMS | **0.902046** | 90.2 |
+| NAVSIM v2 NavHard, EPDMS | **0.427756** | 42.8 |
+| NAVSIM v2 NavHard, EPDMS, post-paper variant | 0.428179 | not used |
 
-The later result improves combined by **0.0004235007** (about **0.04235 points**
-on the manuscript's 0--100 display scale). The two CSV hashes and their distinct
-sub-scores are recorded in [`navsim/RESULTS.md`](navsim/RESULTS.md); they must not
-be treated as the same evaluation artifact. The release excludes datasets,
-weights, caches, generated trajectories, raw evaluation CSVs, credentials,
-private paths, and per-scene benchmark scores.
+- **Plan selection.** When the network returns its top-scored candidate, it
+  reaches 37.6 on NavHard. The selection steps add 5.2 points. We scored several
+  variants of these steps on the evaluation splits and kept the best one for each
+  benchmark, so the final scores are optimistic. See
+  [the table](navsim/RESULTS.md#effect-of-plan-selection).
+- **Scorer version.** The NavHard scores come from the v2 scorer before its
+  correction of 29 September 2025
+  ([issue 151](https://github.com/autonomousvision/navsim/issues/151)). For the
+  same plans, the corrected scorer gives the same or a higher total. Compare only
+  scores that come from the same version.
+- **Post-paper variant.** It adds a label-free temporal-consistency policy that
+  changes at most 10% of the second-stage scene pairs. It scores 0.04 points
+  higher. Both are single runs, so this difference is not evidence of an
+  improvement.
+
+Exact sub-scores and file hashes are in [`navsim/RESULTS.md`](navsim/RESULTS.md).
+The release excludes datasets, weights, caches, generated trajectories, raw
+evaluation CSVs, credentials, private paths, and per-scene benchmark scores.
 
 ## Acknowledgement and license
 

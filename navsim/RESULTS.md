@@ -27,9 +27,18 @@ Formal CSV SHA-256:
 
 ## NAVSIM v2 NavTest
 
+The summary score in this table is **not an official EPDMS**. It is the mean of
+`pdm_score` over all scenes (see `finalize_single_stage_scores` in
+`navsim/planning/script/run_pdm_score_gpu_v2.py`), which differs from the official
+formula in two ways. It leaves out two-frame extended comfort, and the
+human-reference filter sets it to 1 in every scene in which the human reference
+itself scores 0. Earlier versions of this file, and Table 4 in arXiv versions 1 and
+2 of the paper, listed this score as EPDMS. Do not compare it with published EPDMS
+values.
+
 | Metric | Value |
 | --- | ---: |
-| EPDMS | **0.9010545135192526** |
+| Project summary score (not an official EPDMS) | 0.9010545135192526 |
 | No at-fault collision | 0.9810659771457169 |
 | Drivable-area compliance | 0.9809825673534073 |
 | Driving-direction compliance | 0.9954958712152807 |
@@ -48,10 +57,17 @@ Formal CSV SHA-256:
 Two different complete-split artifacts are published. They share the unified
 NAVTRAIN checkpoint but are intentionally identified as separate lineages.
 
-### Paper-reported result1 (Table 5)
+Both totals come from the v2 scorer before its correction of 29 September 2025
+([issue 151](https://github.com/autonomousvision/navsim/issues/151), commit
+`359c7f7`). In that version the human-reference filter changes the first-stage
+components in the table but not the total. For the same plans, the corrected scorer
+gives the same or a higher total.
+
+### Paper-reported result1
 
 This is the exact result used for the MomWorld manuscript. Its values round to
-the Stage-1, Stage-2, and combined entries shown in Table 5.
+the Stage-1, Stage-2, and combined entries in the NavHard table of the paper
+(Table 5 in arXiv versions 1 and 2).
 
 | Metric | Stage 1 | Stage 2 |
 | --- | ---: | ---: |
@@ -72,12 +88,11 @@ the Stage-1, Stage-2, and combined entries shown in Table 5.
   `b4c0a4baff0b4d1055b4be5a85a93b797ce31b4ada8beb260c24175df29fae05`
 - Manuscript display: Stage-2 TTC 84.4, LK 55.3, EC 54.7, combined 42.8
 
-### Post-paper optimized result
+### Post-paper variant
 
-This later result is strictly better than the paper artifact. Starting from the
-frozen result1 incumbent, it additionally applies the label-free fixed 10%
-temporal-consistency policy. It was not substituted retroactively into the
-manuscript's Table 5 row.
+Starting from the frozen result1 incumbent, this variant additionally applies a
+label-free temporal-consistency policy that changes at most 10% of the second-stage
+scene pairs. It was not substituted retroactively into the paper.
 
 | Metric | Value |
 | --- | ---: |
@@ -96,17 +111,42 @@ manuscript's Table 5 row.
   `a5038efd255da7698d847c1b7d96ea50778a055ec52c2e5310076ff6ddd1df1e`
 - Frozen selected-trajectory SHA-256:
   `74077c26b512f4c3b8e194872b458133057c1920ee0211910f39376d1a5dfcfb`
-- Policy: pair consistency, fixed 10% fraction
+- Policy: pair consistency, 10% fraction
 - Strict validation: 5,912 unique real tokens, 450 Stage-1 and 5,462
   Stage-2 scenes, three summary rows, finite scores, exact token set, all rows
   valid, all checks passed
 
 ### Comparison
 
-The post-paper optimized result improves combined by **0.0004235006770488**,
-equivalent to approximately **0.0423501 points** on the 0--100 display scale.
-Both results round to 42.8, but their CSV hashes and Stage-2 sub-scores show that
-they are different formal evaluation artifacts.
+The post-paper variant scores **0.0004235006770488** higher, which is about
+**0.0423501 points** on the 0--100 display scale. Both results round to 42.8, and
+both are single runs, so this difference is not evidence of an improvement. Their
+CSV hashes and Stage-2 sub-scores show that they are different formal evaluation
+artifacts.
+
+## Effect of plan selection
+
+All rows use the same network weights and refine the candidates with MoFlow. They
+differ in how the returned plan is picked.
+
+| Plan returned | v1 NavTest PDMS | v2 NavHard EPDMS |
+| --- | ---: | ---: |
+| Top-scored candidate | 0.901321 | 0.375930 |
+| + re-ranking of the 32 best | 0.901221 | 0.408346 |
+| + thresholds on predicted sub-scores | not used | 0.413434 |
+| + learned switch (full procedure, result1) | **0.902046** | **0.427756** |
+
+On NavHard the selection steps add 5.2 points on the 0--100 scale. On NavTest they
+change little.
+
+The weights, the thresholds, and the learned switches are fitted on NAVTRAIN.
+During development, however, we scored several variants of these steps on NavTest
+and NavHard and kept the best one for each benchmark. The variants that were not
+kept include a scorer with scene-normalized inputs, a monotonic residual scorer,
+and thresholds relative to the other candidates. The minimum on predicted progress
+did not help in every fold of a five-fold test on NAVTRAIN and was kept because of
+its NavHard score. The final scores are therefore optimistic, and the first row is
+the safer reference for the network itself.
 
 ## Interpretation
 
